@@ -4,6 +4,11 @@ using VehicleVision.PleasanterTools.BinaryMigrator.Core;
 
 // コンソールへ出す文字列は英語（Azure の Kudu の Debug console では日本語が化けるため）。
 // 終了コード: 0 = 全件成功 / 1 = 失敗あり・途中で停止 / 2 = 引数・設定の誤り
+if (CommandLine.IsCompletion(args))
+{
+    return await CommandLine.RunCompletionAsync(args, Console.Out, Console.Error);
+}
+
 var parsed = CommandLine.Parse(args, Environment.GetEnvironmentVariable);
 switch (parsed.Kind)
 {

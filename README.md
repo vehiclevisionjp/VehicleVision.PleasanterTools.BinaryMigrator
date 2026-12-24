@@ -147,6 +147,23 @@ binary-migrator migrate --from local --to azure --local-path D:\Pleasanter\App_D
 1 件ずつ `COPIED`・`SKIPPED`・`FAILED`（ドライランは `WOULD-COPY`・`WOULD-SKIP`）の行を出し、最後に、件数・コピーした量・とばした数・失敗の一覧をまとめて出します。
 1 件の失敗では全体を止めません（最後に終了コード 1 で終わります）。失敗した原因を直して再実行すれば、済んだものはとばして残りだけを移します。
 
+### 引数の書式とシェル補完
+
+オプションは `--名前` のほか `-名前`・`/名前` でも指定でき、値は `名前 値`・`名前=値`・`名前:値` のいずれでも渡せます。
+大文字小文字は区別しません（値は区別する場合があります）。`-?`・`/?` でもヘルプを表示します。
+これまでの書式は、そのまま使えます。
+
+シェル補完のスクリプトは `completion` で出力します。
+
+```sh
+# bash（zsh は zsh、PowerShell は powershell を指定）
+source <(binary-migrator completion bash)
+```
+
+```powershell
+binary-migrator completion powershell | Out-String | Invoke-Expression
+```
+
 ## 方針
 
 - **既定では移行元を消しません。** 移行元の削除は、明示したオプションのときだけ行います

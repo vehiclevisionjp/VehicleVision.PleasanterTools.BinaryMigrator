@@ -9,6 +9,11 @@
     <InternalsVisibleTo Include="VehicleVision.PleasanterTools.BinaryMigrator.Core.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- 当社の共通部品 Core の CLI の部品（引数の共通の書式とシェル補完。LICENSING.md の core） -->
+    <PackageReference Include="VehicleVision.PleasanterTools.Core.Cli" Version="0.9.0" />
+  </ItemGroup>
+
   <!-- 依存は寛容ライセンスのものに限る（NOTICE に名称・版・ライセンス・入手元を記載する） -->
   <ItemGroup>
     <PackageReference Include="Azure.Identity" Version="1.21.0" />
