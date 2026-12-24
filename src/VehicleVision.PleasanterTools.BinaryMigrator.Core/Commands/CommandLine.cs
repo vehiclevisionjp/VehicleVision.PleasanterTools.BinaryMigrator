@@ -14,7 +14,10 @@ public static class CommandLine
 
         Usage:
           binary-migrator migrate --from <rds|local|azure> --to <local|azure> [options]
+          binary-migrator completion <powershell|bash|zsh>
           binary-migrator --help | --version
+
+        Options can also be written as -name or /name, with name=value or name:value.
 
         Directions: rds->local, rds->azure, local->azure, azure->local. Writing back to Rds is not supported.
         The source is NOT deleted unless you pass --delete-source. Always try --dry-run first, and back up first.
@@ -70,10 +73,31 @@ public static class CommandLine
         "--azure-account-uri", "--azure-container", "--azure-connection-string-file",
     };
 
+    /// <summary>引数を解析する。製品群で共通の書式（<c>-名前</c>・<c>/名前</c>・<c>名前:値</c> など）も受け付ける。</summary>
     public static ParsedCommand Parse(IReadOnlyList<string> args, Func<string, string?> getEnvironmentVariable)
     {
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(getEnvironmentVariable);
+
+        var normalized = CliCompat.Normalize(
+            CommonSyntax.Tool("0"),
+            [.. args],
+            a => ParseExact(a, getEnvironmentVariable).Kind != CommandKind.Error,
+            option => "--" + option.Name,
+            ["--help"],
+            ["--version"]);
+        return ParseExact(normalized, getEnvironmentVariable);
+    }
+
+    /// <summary><c>completion</c> コマンドの指定か。</summary>
+    public static bool IsCompletion(string[] args) => CliCompat.IsCompletion(args);
+
+    /// <summary>シェル補完のスクリプトを出し、終了コードを返す。</summary>
+    public static Task<int> RunCompletionAsync(string[] args, TextWriter stdout, TextWriter stderr) =>
+        CliCompat.RunCompletionAsync(CommonSyntax.Tool("0"), args, stdout, stderr);
+
+    private static ParsedCommand ParseExact(IReadOnlyList<string> args, Func<string, string?> getEnvironmentVariable)
+    {
 
         if (args.Count == 0)
         {

@@ -1,5 +1,38 @@
 namespace VehicleVision.PleasanterTools.BinaryMigrator.Core.Tests;
 
+public sealed class CommonSyntaxTests
+{
+    [Theory]
+    [InlineData("-from", "local", "/to", "azure", "-local-path", "dir", "/azure-container:c", "-azure-account-uri=https://a.example")]
+    [InlineData("--FROM:local", "--to:azure", "--local-path:dir", "--azure-container", "c", "--azure-account-uri", "https://a.example")]
+    public void 共通の書式でも同じ指定になる(params string[] options)
+    {
+        var parsed = CommandLine.Parse(["migrate", .. options], _ => null);
+
+        Assert.Equal(CommandKind.Migrate, parsed.Kind);
+        Assert.Equal("dir", parsed.Options!.LocalPath);
+        Assert.Equal("c", parsed.Options.AzureContainer);
+    }
+
+    [Theory]
+    [InlineData("-?")]
+    [InlineData("/?")]
+    public void 共通のヘルプの書式(string arg)
+        => Assert.Equal(CommandKind.Help, CommandLine.Parse(["migrate", arg], _ => null).Kind);
+
+    [Fact]
+    public async Task 補完のスクリプトを出す()
+    {
+        using var stdout = new StringWriter();
+        using var stderr = new StringWriter();
+
+        var code = await CommandLine.RunCompletionAsync(["completion", "bash"], stdout, stderr);
+
+        Assert.Equal(0, code);
+        Assert.Contains("delete-source", stdout.ToString());
+    }
+}
+
 public sealed class CommandLineTests
 {
     private static Func<string, string?> Env(params (string Name, string Value)[] values)
