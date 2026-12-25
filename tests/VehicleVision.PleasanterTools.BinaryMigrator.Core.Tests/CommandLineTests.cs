@@ -1,4 +1,32 @@
+using System.Globalization;
+using VehicleVision.PleasanterTools.Core.Cli;
+
 namespace VehicleVision.PleasanterTools.BinaryMigrator.Core.Tests;
+
+/// <summary>本番と同じ順（接続文字列の直書きの拒否 → 共通部品の解析 → このツールの検査）で解析する。</summary>
+internal static class Parsing
+{
+    public static (ParseOutcome Outcome, MigrateCommandOptions? Options, string? Text) Parse(string[] args, Func<string, string?> env)
+    {
+        var parsed = CommandLineParser.Parse(CommandLine.CreateTool("0.0.0"), args, env);
+        switch (parsed.Outcome)
+        {
+            case ParseOutcome.Error:
+                return (ParseOutcome.Error, null, CommandLine.FindDirectSecretError(args) ?? parsed.Text);
+            case ParseOutcome.Run:
+                try
+                {
+                    return (ParseOutcome.Run, CommandLine.Bind(parsed.Options, env), null);
+                }
+                catch (UsageException ex)
+                {
+                    return (ParseOutcome.Error, null, ex.Message);
+                }
+            default:
+                return (parsed.Outcome, null, parsed.Text);
+        }
+    }
+}
 
 public sealed class CommonSyntaxTests
 {
@@ -7,9 +35,9 @@ public sealed class CommonSyntaxTests
     [InlineData("--FROM:local", "--to:azure", "--local-path:dir", "--azure-container", "c", "--azure-account-uri", "https://a.example")]
     public void 共通の書式でも同じ指定になる(params string[] options)
     {
-        var parsed = CommandLine.Parse(["migrate", .. options], _ => null);
+        var parsed = Parsing.Parse(["migrate", .. options], _ => null);
 
-        Assert.Equal(CommandKind.Migrate, parsed.Kind);
+        Assert.Equal(ParseOutcome.Run, parsed.Outcome);
         Assert.Equal("dir", parsed.Options!.LocalPath);
         Assert.Equal("c", parsed.Options.AzureContainer);
     }
@@ -18,18 +46,47 @@ public sealed class CommonSyntaxTests
     [InlineData("-?")]
     [InlineData("/?")]
     public void 共通のヘルプの書式(string arg)
-        => Assert.Equal(CommandKind.Help, CommandLine.Parse(["migrate", arg], _ => null).Kind);
+        => Assert.Equal(ParseOutcome.Help, Parsing.Parse(["migrate", arg], _ => null).Outcome);
+
+    [Theory]
+    [InlineData("--parallel", "2", "--parallel", "3")]
+    [InlineData("--yes", "-y", "--dry-run", "--quiet")]
+    public void 同じオプションの重複指定は誤り(params string[] extra)
+    {
+        var parsed = Parsing.Parse(
+            ["migrate", "--from", "local", "--to", "azure", "--local-path", "x", "--azure-container", "c", "--azure-account-uri", "https://a.example", .. extra],
+            _ => null);
+
+        Assert.Equal(ParseOutcome.Error, parsed.Outcome);
+        Assert.Contains("specified more than once", parsed.Text);
+    }
 
     [Fact]
-    public async Task 補完のスクリプトを出す()
+    public void 未知の引数は名前だけを示し値は出さない()
     {
-        using var stdout = new StringWriter();
-        using var stderr = new StringWriter();
+        var parsed = Parsing.Parse(["migrate", "--bogus=hidden-value"], _ => null);
 
-        var code = await CommandLine.RunCompletionAsync(["completion", "bash"], stdout, stderr);
+        Assert.Contains("--bogus", parsed.Text);
+        Assert.DoesNotContain("hidden-value", parsed.Text);
+    }
+
+    [Theory]
+    [InlineData("powershell")]
+    [InlineData("bash")]
+    [InlineData("zsh")]
+    public async Task 補完のスクリプトを出し_接続文字列の環境変数は含めない(string shell)
+    {
+        var tool = CommandLine.CreateTool("0.0.0");
+        using var stdout = new StringWriter(CultureInfo.InvariantCulture);
+        using var stderr = new StringWriter(CultureInfo.InvariantCulture);
+
+        var code = await CliApplication.RunAsync(
+            tool, MigrateCli.CreateHandlers(tool), ["completion", shell], stdout, stderr, TextReader.Null,
+            name => name == EnvironmentNames.RdsConnectionString ? "Server=db;Password=pw12345" : null, CancellationToken.None);
 
         Assert.Equal(0, code);
         Assert.Contains("delete-source", stdout.ToString());
+        Assert.DoesNotContain("pw12345", stdout.ToString());
     }
 }
 
@@ -41,21 +98,21 @@ public sealed class CommandLineTests
         return name => map.GetValueOrDefault(name);
     }
 
-    private static ParsedCommand Parse(string[] args, params (string Name, string Value)[] env)
-        => CommandLine.Parse(args, Env(env));
+    private static (ParseOutcome Outcome, MigrateCommandOptions? Options, string? Text) Parse(string[] args, params (string Name, string Value)[] env)
+        => Parsing.Parse(args, Env(env));
 
     private static MigrateCommandOptions Ok(string[] args, params (string Name, string Value)[] env)
     {
         var parsed = Parse(args, env);
-        Assert.True(parsed.Kind == CommandKind.Migrate, parsed.Error);
+        Assert.True(parsed.Outcome == ParseOutcome.Run, parsed.Text);
         return parsed.Options!;
     }
 
     private static string Error(string[] args, params (string Name, string Value)[] env)
     {
         var parsed = Parse(args, env);
-        Assert.Equal(CommandKind.Error, parsed.Kind);
-        return parsed.Error!;
+        Assert.Equal(ParseOutcome.Error, parsed.Outcome);
+        return parsed.Text!;
     }
 
     private static readonly (string, string) RdsSecret = (EnvironmentNames.RdsConnectionString, "Server=db;Password=pw12345");
@@ -68,25 +125,30 @@ public sealed class CommandLineTests
     [InlineData("-h")]
     [InlineData("help")]
     public void ヘルプ(string flag)
-        => Assert.Equal(CommandKind.Help, Parse([flag]).Kind);
+        => Assert.Equal(ParseOutcome.Help, Parse([flag]).Outcome);
 
     [Fact]
     public void コマンドの後ろの_help_も_ヘルプ()
-        => Assert.Equal(CommandKind.Help, Parse(["migrate", "--help"]).Kind);
+        => Assert.Equal(ParseOutcome.Help, Parse(["migrate", "--help"]).Outcome);
 
     [Fact]
     public void 版()
-        => Assert.Equal(CommandKind.Version, Parse(["--version"]).Kind);
+    {
+        var parsed = Parse(["--version"]);
+        Assert.Equal(ParseOutcome.Version, parsed.Outcome);
+        Assert.Equal("binary-migrator 0.0.0", parsed.Text);
+    }
 
     [Fact]
     public void ヘルプの文面は_英語で_主要なオプションを含む()
     {
+        var help = Parse(["migrate", "--help"]).Text!;
         Assert.All(
-            ["--from", "--to", "--dry-run", "--delete-source", "--yes", "--parallel", "--types", "--rds-dbms",
-             "--local-path", "--azure-container", "BINARY_MIGRATOR_RDS_CONNECTION_STRING", "Exit codes"],
-            expected => Assert.Contains(expected, CommandLine.HelpText));
-        var bad = CommandLine.HelpText.Where(c => !(c is >= ' ' and <= '~' or '\r' or '\n')).Select(c => ((int)c).ToString()).Distinct().ToArray();
-        Assert.True(bad.Length == 0, "ヘルプはコンソールへ出すため ASCII だけにする: " + string.Join(",", bad));
+            ["--from", "--to", "--dry-run", "--delete-source", "--yes", "--json", "--parallel", "--types", "--rds-dbms",
+             "--local-path", "--azure-container", "BINARY_MIGRATOR_RDS_CONNECTION_STRING", "BINARY_MIGRATOR_RDS_WRITE_CONNECTION_STRING",
+             "BINARY_MIGRATOR_AZURE_CONNECTION_STRING", "Exit codes"],
+            expected => Assert.Contains(expected, help));
+        Assert.True(help.All(c => c is >= ' ' and <= '~' or '\n'), "ヘルプはコンソールへ出すため ASCII だけにする");
     }
 
     // ---- 誤り ----
@@ -101,10 +163,10 @@ public sealed class CommandLineTests
     public void 未知のオプションは誤り() => Assert.Contains("--bogus", Error(["migrate", "--from", "local", "--to", "azure", "--bogus"]));
 
     [Fact]
-    public void 値の無いオプションは誤り() => Assert.Contains("needs a value", Error(["migrate", "--from"]));
+    public void 値の無いオプションは誤り() => Assert.Contains("requires a value", Error(["migrate", "--from"]));
 
     [Fact]
-    public void from_と_to_は必須() => Assert.Contains("required", Error(["migrate", "--from", "local"]));
+    public void from_と_to_は必須() => Assert.Contains("--to is required", Error(["migrate", "--from", "local"]));
 
     [Fact]
     public void Rdsへの書き戻しは_対象外() => Assert.Contains("Rds is not supported", Error(["migrate", "--from", "local", "--to", "rds"]));
@@ -115,8 +177,8 @@ public sealed class CommandLineTests
     [Fact]
     public void 未知の保管先は誤り()
     {
-        Assert.Contains("Unknown --from", Error(["migrate", "--from", "ftp", "--to", "local"]));
-        Assert.Contains("Unknown --to", Error(["migrate", "--from", "local", "--to", "ftp"]));
+        Assert.Contains("--from must be", Error(["migrate", "--from", "ftp", "--to", "local"]));
+        Assert.Contains("--to must be", Error(["migrate", "--from", "local", "--to", "ftp"]));
     }
 
     [Theory]
@@ -194,7 +256,7 @@ public sealed class CommandLineTests
 
     [Fact]
     public void 未対応の_DBMS_は誤り()
-        => Assert.Contains("Unknown --rds-dbms", Error(["migrate", "--from", "rds", "--to", "local", "--rds-dbms", "oracle", "--local-path", "x"], RdsSecret));
+        => Assert.Contains("--rds-dbms must be", Error(["migrate", "--from", "rds", "--to", "local", "--rds-dbms", "oracle", "--local-path", "x"], RdsSecret));
 
     [Fact]
     public void Rdsは_接続文字列の取得元が必要()

@@ -5,6 +5,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- 当社の共通部品 Core の CLI の契約テスト（テストだけで使う） -->
+    <PackageReference Include="VehicleVision.PleasanterTools.Core.Cli.Testing" Version="0.9.0" />
     <PackageReference Include="coverlet.collector" Version="10.1.1" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
     <PackageReference Include="xunit" Version="2.9.3" />

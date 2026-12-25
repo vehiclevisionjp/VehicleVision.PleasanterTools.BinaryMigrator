@@ -123,8 +123,6 @@ public sealed class SecretsAndOutputTests
         Assert.Contains("Failed           : 1", text);
         Assert.Contains("Failures", text);
         Assert.Contains(new string('C', 32), text);
-        Assert.Contains("Result: NOT all succeeded", text);
-        Assert.Contains("BinaryStorage.json was not modified", text);
         Assert.True(text.All(c => c is >= ' ' and <= '~' or '\n'));
     }
 
@@ -139,19 +137,6 @@ public sealed class SecretsAndOutputTests
         Assert.Contains("Dry run", text);
         Assert.Contains("Would copy       : 1", text);
         Assert.Contains("Would delete src", text);
-        Assert.Contains("Result: success.", text);
-    }
-
-    [Fact]
-    public void 中断の表示には_理由と未処理があることを含める()
-    {
-        var report = new MigrationReport(false, false);
-        report.Abort("Azure authentication failed.");
-
-        var text = string.Join("\n", ReportFormatter.FormatSummary(report));
-
-        Assert.Contains("STOPPED: Azure authentication failed.", text);
-        Assert.Contains("NOT all succeeded", text);
     }
 
     [Fact]

@@ -62,7 +62,8 @@ Pleasanter は、行の `Bin` が NULL でなければ Rds の値を返し、NUL
 
 ```text
 binary-migrator migrate --from <rds|local|azure> --to <local|azure> [オプション]
-binary-migrator --help
+binary-migrator completion <powershell|bash|zsh>
+binary-migrator --help | --version
 ```
 
 ZIP やビルドしたものは `VehicleVision.PleasanterTools.BinaryMigrator`（`dotnet VehicleVision.PleasanterTools.BinaryMigrator.dll`）として実行します。
@@ -80,7 +81,10 @@ ZIP やビルドしたものは `VehicleVision.PleasanterTools.BinaryMigrator`�
 | `--parallel N` | 同時にコピーする件数（1〜16。既定は 1 ＝直列） |
 | `--max-retries N` | 一時的な失敗（ネットワークなど）の再試行の回数（0〜10。既定は 3） |
 | `--quiet` | 成功した件の行を出さない（失敗と最後の集計は出す） |
-| `--help`、`-h`、`--version` | ヘルプ、版 |
+| `--json` | 結果の要約を、JSON 1 行で stdout へ出す |
+| `--help`、`-h`、`--version` | ヘルプ、版（`--version` は `binary-migrator 版` の 1 行） |
+
+同じオプションを 2 回指定すると、使い方の誤り（終了コード 2）になります。
 
 ### Rds（移行元）のオプション
 
@@ -141,17 +145,27 @@ binary-migrator migrate --from local --to azure --local-path D:\Pleasanter\App_D
 | コード | 意味 |
 | --- | --- |
 | 0 | 全件成功 |
-| 1 | 失敗した件がある、または途中で止めた（接続できない・認証できない・中断） |
+| 1 | 失敗した件がある、または途中で止めた（接続できない・認証できない）、想定外のエラー |
 | 2 | 引数・設定の誤り |
+| 130 | Ctrl+C による中断。1 回目は安全な所で止め、2 回目はすぐ終了する |
 
-1 件ずつ `COPIED`・`SKIPPED`・`FAILED`（ドライランは `WOULD-COPY`・`WOULD-SKIP`）の行を出し、最後に、件数・コピーした量・とばした数・失敗の一覧をまとめて出します。
+| 出力先 | 内容 |
+| --- | --- |
+| stdout | 最後の要約（件数・コピーした量・とばした数・失敗の一覧）、成功の `[OK]`、補足の `[INFO]`、ヘルプ、版、`--json` の結果 |
+| stderr | 指定の確認、1 件ごとの `COPIED`・`SKIPPED`（ドライランは `WOULD-COPY`・`WOULD-SKIP`）の行、再試行の `[WARN]`、失敗した件と途中で止めた理由の `[ERROR]` |
+
+`binary-migrator migrate … > result.txt` では要約だけが残ります。1 件ごとの行も残すときは、`2> progress.log` のように stderr も受けてください。
 1 件の失敗では全体を止めません（最後に終了コード 1 で終わります）。失敗した原因を直して再実行すれば、済んだものはとばして残りだけを移します。
+
+`--json` の stdout は、次の枠を持つ 1 行の JSON です（進行・警告・エラーは stderr）。
+枠は `command`・`ok`・`exitCode`・`errors`・`warnings`、固有の項目は `from`・`to`・`dryRun`・`deleteSource`・`examined`・`copied`・`skipped`・`failed`・
+`sourceDeleted`・`bytesCopied`・`wouldCopy`・`wouldSkip` です。`errors` の `code` は、`ItemFailed`（1 件の失敗。`path` は対象の名前）、
+`Stopped`（途中で止めた・中断）、`Usage`（引数・設定の誤り）、`UnexpectedError`（想定外のエラー）です。引数の解析や設定の誤りのときは、固有の項目はありません。
 
 ### 引数の書式とシェル補完
 
 オプションは `--名前` のほか `-名前`・`/名前` でも指定でき、値は `名前 値`・`名前=値`・`名前:値` のいずれでも渡せます。
 大文字小文字は区別しません（値は区別する場合があります）。`-?`・`/?` でもヘルプを表示します。
-これまでの書式は、そのまま使えます。
 
 シェル補完のスクリプトは `completion` で出力します。
 
@@ -163,6 +177,19 @@ source <(binary-migrator completion bash)
 ```powershell
 binary-migrator completion powershell | Out-String | Invoke-Expression
 ```
+
+## 以前の版からの変更（破壊的変更）
+
+0.2.0 までの版から更新する場合は、呼び出しているスクリプトを確認してください。**環境変数の変更はありません**（`BINARY_MIGRATOR_*` のままです）。
+
+| 項目 | 以前 | 現在 |
+| --- | --- | --- |
+| 同じオプションの重複指定 | 後の指定で実行 | 使い方の誤り（終了コード 2） |
+| 指定の確認、1 件ごとの行、再試行 | stdout | stderr（再試行は `[WARN]`、失敗した件は `[ERROR]`） |
+| 要約の成否の行 | `Result: …` | `[OK] All succeeded.`、または stderr の `[ERROR]` |
+| 引数の誤り | `Error: …`、`Use --help for usage.` | `[ERROR] …`、`Run 'binary-migrator --help' for usage.` |
+| 中断（Ctrl+C）の終了コード | 1 | 130 |
+| `--version` の出力 | 版だけ | `binary-migrator 版` |
 
 ## 方針
 

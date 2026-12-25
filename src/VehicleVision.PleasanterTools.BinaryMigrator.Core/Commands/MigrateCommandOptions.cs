@@ -63,14 +63,3 @@ public sealed record MigrateCommandOptions
 
     public SecretSource AzureConnectionString { get; init; } = SecretSource.None;
 }
-
-public enum CommandKind
-{
-    Migrate,
-    Help,
-    Version,
-    Error,
-}
-
-/// <summary>コマンドラインの解析結果。</summary>
-public sealed record ParsedCommand(CommandKind Kind, MigrateCommandOptions? Options = null, string? Error = null);
