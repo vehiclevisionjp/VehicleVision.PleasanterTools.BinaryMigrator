@@ -49,12 +49,12 @@ public static class ReportFormatter
     }
 
     public static string FormatRetry(string objectName, int attempt, int maxRetries, string reason)
-        => $"  retry {attempt}/{maxRetries} {ToAscii(objectName)}: {ToAscii(reason)}";
+        => $"retry {attempt}/{maxRetries} {ToAscii(objectName)}: {ToAscii(reason)}";
 
-    /// <summary>最後にまとめて出す結果（件数・失敗の一覧・とばした数）。</summary>
+    /// <summary>最後にまとめて stdout へ出す結果（件数・失敗の一覧・とばした数）。成否の行と、止めた理由は <see cref="MigrateCli"/> が出す。</summary>
     public static IReadOnlyList<string> FormatSummary(MigrationReport report)
     {
-        var lines = new List<string> { string.Empty, report.DryRun ? "=== Dry run summary (nothing was written or deleted) ===" : "=== Summary ===" };
+        var lines = new List<string> { report.DryRun ? "=== Dry run summary (nothing was written or deleted) ===" : "=== Summary ===" };
         lines.Add($"Objects examined : {report.Total}");
         if (report.DryRun)
         {
@@ -85,19 +85,6 @@ public static class ReportFormatter
             {
                 lines.Add("  " + ToAscii(failure.Item.ObjectName) + ": " + ToAscii(failure.Error ?? "unknown error"));
             }
-        }
-
-        if (report.Aborted)
-        {
-            lines.Add(string.Empty);
-            lines.Add("STOPPED: " + ToAscii(report.AbortReason ?? "unknown reason") + " (the remaining objects were not processed)");
-        }
-
-        lines.Add(string.Empty);
-        lines.Add(report.Succeeded ? "Result: success." : "Result: NOT all succeeded. Fix the problems above and run again (finished items are skipped).");
-        if (!report.DryRun)
-        {
-            lines.Add("Note: Pleasanter's BinaryStorage.json was not modified. Switch its Provider yourself after you have verified the destination.");
         }
         return lines;
     }
